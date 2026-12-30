@@ -1,0 +1,152 @@
+name: dev-eval
+
+# Runs the official PLE kit and dev-set evaluator on GitHub's runners, because
+# they have Docker and the machine that builds this entry does not.
+#
+# The artifacts it produces are the entry's dev-set outputs: download the
+# uploaded artifact, unzip it into the repository's artifacts/ folder, commit,
+# and restore submission.yaml to the google-cloud model before submitting.
+#
+# Secrets: HF_TOKEN (Hugging Face read token with access to
+# google/physical-engineerings-last-exam) and MODEL_KEY (an OpenAI-compatible
+# key such as Groq's, used for both the harness model and the judge).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: Comma-separated dev task ids, or "all"
+        required: true
+        default: wind-diaphragm-shear,seismic-diaphragm-shear,roof-deck-design
+      trials:
+        description: Tasks to run in parallel
+        required: true
+        default: "1"
+      model_api:
+        description: model_api for this local run
+        required: true
+        default: openai-compatible/llama-3.3-70b-versatile
+      base_url:
+        description: OpenAI-compatible base URL
+        required: true
+        default: https://api.groq.com/openai/v1
+      model_name:
+        description: Model name to send
+        required: true
+        default: llama-3.3-70b-versatile
+      judge_model:
+        description: Judge model name (approximates Claude Opus 5.5)
+        required: true
+        default: llama-3.3-70b-versatile
+      max_output_tokens:
+        description: MAX_OUTPUT_TOKENS for the harness
+        required: true
+        default: "16000"
+      max_fix_rounds:
+        description: MAX_FIX_ROUNDS for the harness
+        required: true
+        default: "1"
+
+concurrency:
+  group: dev-eval-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dev-set:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af || true
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          path: entry
+          fetch-depth: 1
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.8.x"
+
+      - name: Clone the competition kit
+        run: git clone --depth 1 https://github.com/google-research/ple.git kit
+
+      - name: Install Harbor
+        run: uv tool install harbor==0.20.0 --with websockets
+
+      - name: Point the entry at the local model for this run
+        env:
+          MODEL_API: ${{ inputs.model_api }}
+          BASE_URL: ${{ inputs.base_url }}
+          MAX_OUT: ${{ inputs.max_output_tokens }}
+          FIX: ${{ inputs.max_fix_rounds }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          path = pathlib.Path("entry/submission.yaml")
+          text = path.read_text()
+          text = re.sub(r"^model_api:.*$", f"model_api: {os.environ['MODEL_API']}", text, flags=re.M)
+          text = re.sub(r"^name:.*$", "name: ple-crosscheck", text, flags=re.M)
+          if "model_base_url:" not in text:
+              text = re.sub(r"^(model_api:.*)$", r"\1\nmodel_base_url: " + os.environ["BASE_URL"], text, flags=re.M)
+          else:
+              text = re.sub(r"^model_base_url:.*$", f"model_base_url: {os.environ['BASE_URL']}", text, flags=re.M)
+          text = re.sub(r'^  MAX_FIX_ROUNDS:.*$', f'  MAX_FIX_ROUNDS: "{os.environ["FIX"]}"', text, flags=re.M)
+          if "MAX_OUTPUT_TOKENS" not in text:
+              text = text.rstrip() + f'\n  MAX_OUTPUT_TOKENS: "{os.environ["MAX_OUT"]}"\n'
+          path.write_text(text)
+          print(text)
+          PY
+
+      - name: Write the run's env file
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_KEY: ${{ secrets.MODEL_KEY }}
+          BASE_URL: ${{ inputs.base_url }}
+          MODEL_NAME: ${{ inputs.model_name }}
+          JUDGE_MODEL: ${{ inputs.judge_model }}
+        run: |
+          {
+            echo "HF_TOKEN=$HF_TOKEN"
+            echo "MODEL_API_KEY=$MODEL_KEY"
+            echo "JUDGE_BASE_URL=$BASE_URL"
+            echo "JUDGE_API_KEY=$MODEL_KEY"
+            echo "JUDGE_MODEL=$JUDGE_MODEL"
+          } > local.env
+          chmod 600 local.env
+
+      - name: Validate the entry
+        run: |
+          cd kit
+          uv run python -m kit validate ../entry
+
+      - name: Run the dev set
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          cd kit
+          TASKS="${{ inputs.tasks }}"
+          if [ "$TASKS" = "all" ]; then
+            uv run python eval/run.py ../entry --trials "${{ inputs.trials }}" --env-file ../local.env
+          else
+            uv run python eval/run.py ../entry --tasks "$TASKS" --trials "${{ inputs.trials }}" --env-file ../local.env
+          fi
+
+      - name: Review the artifacts
+        run: |
+          cd kit
+          uv run python -m kit artifacts ../entry || true
+
+      - name: Upload artifacts and run output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ple-dev-artifacts
+          path: |
+            entry/artifacts
+            kit/runs
+          if-no-files-found: warn
+          retention-days: 14
