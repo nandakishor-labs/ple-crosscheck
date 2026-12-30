@@ -164,8 +164,11 @@ exact path and format the task asks for, then re-open every deliverable and chec
 the checks in the work order. Deliverables that the task asks for in Word, Excel, IFC or PDF must be produced in that \
 format, not as plain text with the right name.
 
-When you are done, reply without calling a tool: a short summary of each deliverable with its path, the key results \
-with their sources, and anything you could not resolve."""
+If a deliverable bundles several files (a zip, an archive, a workbook with many sheets), write a complete first \
+version with every required part present as early as you can, then improve it in place: a partial package that \
+exists and parses earns more than a perfect one that never lands. When you are done, reply without calling a tool: a \
+short summary of each deliverable with its path, the key results with their sources, and anything you could not \
+resolve."""
 
 REVIEWER = PREAMBLE + """
 
@@ -645,6 +648,32 @@ def read_text(path, limit=6000):
             return re.sub(r"\n{3,}", "\n\n", text)[:limit]
         except Exception as exc:
             return f"[docx not readable: {exc}]"
+    if ext == ".zip":
+        out = []
+        try:
+            import zipfile as _zf
+            with _zf.ZipFile(path) as z:
+                for name in [n for n in z.namelist() if not n.endswith("/")][:8]:
+                    data = z.read(name)
+                    out.append(f"[{name}] {len(data)} bytes")
+                    low = name.lower()
+                    if low.endswith((".xlsx", ".xlsm")):
+                        try:
+                            import io
+                            import openpyxl
+                            wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+                            for ws in wb.worksheets[:9]:
+                                rows = list(ws.iter_rows(max_row=4, values_only=True))
+                                out.append(f"  sheet {ws.title}: " + " | ".join(
+                                    ",".join("" if c is None else str(c) for c in row) for row in rows)[:400])
+                        except Exception as exc:
+                            out.append(f"  xlsx not readable: {exc}")
+                    elif low.endswith((".docx", ".txt", ".md", ".csv", ".json", ".xml")):
+                        text = re.sub(rb"<[^>]+>", b" ", data).decode("utf-8", "replace")
+                        out.append("  " + re.sub(r"\s+", " ", text)[:300])
+        except Exception as exc:
+            out.append(f"[zip not readable: {exc}]")
+        return "\n".join(out)[:limit]
     if ext == ".pdf":
         try:
             import subprocess
@@ -686,6 +715,20 @@ def shape_ok(path, ext):
             return ("ISO-10303" in head), ("IFC header present" if "ISO-10303" in head else "no ISO-10303 header")
         except Exception as exc:
             return False, f"ifc not readable: {exc}"
+    if ext == ".zip":
+        try:
+            with zipfile.ZipFile(path) as z:
+                bad = z.testzip()
+                names = [n for n in z.namelist() if not n.endswith("/")]
+                empty = [n for n in names if z.getinfo(n).file_size == 0]
+            if bad is not None:
+                return False, f"corrupt member {bad}"
+            note = f"{len(names)} entries: {', '.join(names[:12])}"
+            if empty:
+                note += f"; empty entries: {', '.join(empty[:6])}"
+            return True, note
+        except Exception as exc:
+            return False, f"zip not readable: {exc}"
     return (os.path.getsize(path) > 0), f"{os.path.getsize(path)} bytes"
 
 all_text = []
