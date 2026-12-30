@@ -779,6 +779,16 @@ async def inventory(session) -> str:
   return f"(no python in the task container; plain listing)\n{listing[:6000]}"
 
 
+STOPWORDS = frozenset("""
+about above after again against because before being below between could doing
+down during each further having into itself more most other over same should
+some such than that their them then there these they this those through under
+until very were what when where which while with would your file files write
+written deliverable deliverables format column columns include includes
+containing contains report summary markdown
+""".split())
+
+
 def parse_deliverables(plan: str) -> list[dict[str, Any]]:
   """Reads the DELIVERABLES section of a work order into check entries."""
   out = []
@@ -795,10 +805,20 @@ def parse_deliverables(plan: str) -> list[dict[str, Any]]:
       if not path.startswith("/"):
         continue
       what = parts[2] if len(parts) > 2 else (parts[1] if len(parts) > 1 else "")
+      # Structured files must carry the column or field names the task named;
+      # prose deliverables are judged by the reviewer, not by keyword matching.
       tokens = []
-      for word in re.findall(r"[A-Za-z][A-Za-z_ ]{3,30}", what)[:4]:
-        tokens.append(word.strip())
-      out.append({"path": path, "format": parts[1] if len(parts) > 1 else "", "must_contain": tokens})
+      if os.path.splitext(path)[1].lower() in (".csv", ".json", ".yaml", ".yml"):
+        for word in re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", what):
+          low = word.lower()
+          if "_" in low or len(low) >= 6:
+            if low not in STOPWORDS and low not in tokens:
+              tokens.append(low)
+      out.append({
+          "path": path,
+          "format": parts[1] if len(parts) > 1 else "",
+          "must_contain": tokens[:6],
+      })
   return out[:12]
 
 

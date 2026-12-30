@@ -87,6 +87,15 @@ async def session(ws, sandbox: pathlib.Path, task: str, budget: int) -> dict:
     return {"final": final, "usage": usage, "logs": logs, "calls": calls}
 
 
+def resolve(raw: str, sandbox: pathlib.Path) -> pathlib.Path:
+    """Maps a container path (which starts at /app) into the sandbox."""
+    path = pathlib.Path(raw)
+    if str(path).startswith("/app"):
+        rest = str(path)[4:].lstrip("/")
+        return sandbox / rest if rest else sandbox
+    return path if path.is_absolute() else sandbox / path
+
+
 async def handle(request: dict, sandbox: pathlib.Path) -> dict:
     """Carries out one harness request inside the sandbox."""
     kind = request.get("type")
@@ -117,9 +126,7 @@ async def handle(request: dict, sandbox: pathlib.Path) -> dict:
             "seconds": round(time.time() - started, 1),
         }
     if kind == "read_file":
-        path = pathlib.Path(request["path"])
-        if not path.is_absolute():
-            path = sandbox / path
+        path = resolve(request["path"], sandbox)
         data = path.read_bytes()
         return {
             "ok": True,
@@ -128,9 +135,7 @@ async def handle(request: dict, sandbox: pathlib.Path) -> dict:
             "truncated": False,
         }
     if kind == "write_file":
-        path = pathlib.Path(request["path"])
-        if not path.is_absolute():
-            path = sandbox / path
+        path = resolve(request["path"], sandbox)
         path.parent.mkdir(parents=True, exist_ok=True)
         data = base64.b64decode(request.get("content_b64") or "")
         with open(path, "ab" if request.get("append") else "wb") as f:
