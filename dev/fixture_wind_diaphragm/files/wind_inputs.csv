@@ -1,0 +1,12 @@
+item,value,unit
+building_length_ft,120,ft
+building_width_ft,80,ft
+mean_roof_height_ft,24,ft
+basic_wind_speed_mph,115,mph
+exposure_category,C,
+risk_category,II,
+topographic_factor_kzt,1.0,
+directionality_factor_kd,0.85,
+velocity_pressure_coefficient,0.00256,
+gust_effect_factor_g,0.85,
+force_coefficient_cf_roof,0.9,

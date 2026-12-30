@@ -1,0 +1,14 @@
+# ple-crosscheck - a verification-first agent harness for Physical-Engineering's
+# Last Exam. The harness reads the project folder before it plans, keeps an
+# evidence ledger that ties every number to a source file and page, computes
+# with code, machine-checks its own deliverables, then has a reviewer model
+# check them before delivery.
+name: ple-crosscheck
+model_api: google-cloud/claude-opus-5-5
+install: >-
+  uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
+env:
+  LOG_LEVEL: "info"
+  MAX_FIX_ROUNDS: "2"
