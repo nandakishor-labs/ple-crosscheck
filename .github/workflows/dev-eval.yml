@@ -25,19 +25,19 @@ on:
       model_api:
         description: model_api for this local run
         required: true
-        default: openai-compatible/llama-3.3-70b-versatile
+        default: openai-compatible/openai/gpt-4.1
       base_url:
         description: OpenAI-compatible base URL
         required: true
-        default: https://api.groq.com/openai/v1
+        default: https://models.github.ai/inference
       model_name:
         description: Model name to send
         required: true
-        default: llama-3.3-70b-versatile
+        default: openai/gpt-4.1
       judge_model:
         description: Judge model name (approximates Claude Opus 5.5)
         required: true
-        default: llama-3.3-70b-versatile
+        default: openai/gpt-4.1
       max_output_tokens:
         description: MAX_OUTPUT_TOKENS for the harness
         required: true
@@ -50,6 +50,10 @@ on:
 concurrency:
   group: dev-eval-${{ github.ref }}
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  models: read
 
 jobs:
   dev-set:
@@ -104,7 +108,7 @@ jobs:
       - name: Write the run's env file
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          MODEL_KEY: ${{ secrets.MODEL_KEY }}
+          MODEL_KEY: ${{ secrets.MODEL_KEY || secrets.GITHUB_TOKEN }}
           BASE_URL: ${{ inputs.base_url }}
           MODEL_NAME: ${{ inputs.model_name }}
           JUDGE_MODEL: ${{ inputs.judge_model }}
@@ -113,7 +117,7 @@ jobs:
             echo "HF_TOKEN=$HF_TOKEN"
             echo "MODEL_API_KEY=$MODEL_KEY"
             echo "JUDGE_BASE_URL=$BASE_URL"
-            echo "JUDGE_API_KEY=$MODEL_KEY"
+            echo "JUDGE_API_KEY=${MODEL_KEY:-${{ github.token }}}"
             echo "JUDGE_MODEL=$JUDGE_MODEL"
           } > local.env
           chmod 600 local.env
