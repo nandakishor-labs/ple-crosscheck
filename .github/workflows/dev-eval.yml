@@ -46,6 +46,10 @@ on:
         description: MAX_FIX_ROUNDS for the harness
         required: true
         default: "1"
+      runner:
+        description: Runner label (ubuntu-latest, or a Blacksmith/other 4-8 vCPU label)
+        required: true
+        default: ubuntu-latest
 
 concurrency:
   group: dev-eval-${{ github.ref }}
@@ -57,7 +61,7 @@ permissions:
 
 jobs:
   dev-set:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 350
     steps:
       - name: Free disk space
