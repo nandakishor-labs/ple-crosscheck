@@ -47,9 +47,9 @@ on:
         required: true
         default: "1"
       runner:
-        description: Runner label (ubuntu-latest, or a Blacksmith/other 4-8 vCPU label)
+        description: Runner label (a Namespace profile label, or ubuntu-latest)
         required: true
-        default: ubuntu-latest
+        default: namespace-profile-ple
 
 concurrency:
   group: dev-eval-${{ github.ref }}
