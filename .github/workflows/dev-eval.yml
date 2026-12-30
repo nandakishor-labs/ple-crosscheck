@@ -144,13 +144,14 @@ jobs:
           cd kit
           uv run python -m kit artifacts ../entry || true
 
-      - name: Upload artifacts and run output
+      # Only the entry's own artifacts are uploaded: the run directory holds a
+      # copy of the dev tasks, which the dataset terms forbid redistributing and
+      # a public repository would expose.
+      - name: Upload the dev artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ple-dev-artifacts
-          path: |
-            entry/artifacts
-            kit/runs
+          path: entry/artifacts
           if-no-files-found: warn
           retention-days: 14

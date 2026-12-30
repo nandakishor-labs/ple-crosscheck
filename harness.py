@@ -106,8 +106,23 @@ WRAP_UP = {
 
 # The evaluator sets OPENAI_BASE_URL and OPENAI_API_KEY for every model, so the
 # SDK needs no arguments. Calls are non-streaming and a max-effort answer can
-# take many minutes, so the timeout matches the egress proxy's idle limit.
-client = openai.AsyncOpenAI(max_retries=4, timeout=1800)
+# take many minutes, so the timeout matches the egress proxy's idle limit. The
+# client is built on first use so importing this module (a static check, a
+# local tool) never needs a key.
+CLIENT = {"sdk": None}
+
+
+def client():
+    """Returns the shared OpenAI client, building it on first use."""
+    if CLIENT["sdk"] is None:
+        CLIENT["sdk"] = openai.AsyncOpenAI(
+            api_key=os.environ.get("OPENAI_API_KEY")
+            or os.environ.get("MODEL_API_KEY")
+            or "no-key-needed-yet",
+            max_retries=4,
+            timeout=1800,
+        )
+    return CLIENT["sdk"]
 
 PREAMBLE = """You are a licensed-review-track engineer doing a real paid job in a Linux container with no internet \
 access. Your tools act inside the container and bash starts in {workdir}.
@@ -342,7 +357,7 @@ async def ask(session, messages, tools, timeout, tool_choice="auto"):
     }
     try:
       return await asyncio.wait_for(
-          client.chat.completions.create(**kwargs), timeout
+          client().chat.completions.create(**kwargs), timeout
       )
     except openai.BadRequestError as exc:
       if PARAM_STYLE < len(STYLES) - 1 and UNSUPPORTED.search(str(exc)):
